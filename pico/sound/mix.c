@@ -164,6 +164,27 @@ void mix_16h_to_32_resample_mono(s32 *dest_buf, s16 *cdda_buf, int count, int fa
 	}
 }
 
+// The filters' memory, kept in a state: what follows a loaded state sounds
+// as it did when the state was taken.
+int mix_pack(void *buf, int size)
+{
+	int *out = buf;
+	if (size < 4 * (int)sizeof(int))
+		return 0;
+	out[0] = lfi2.y[0], out[1] = lfi2.y[1];
+	out[2] = rfi2.y[0], out[3] = rfi2.y[1];
+	return 4 * sizeof(int);
+}
+
+void mix_unpack(const void *buf, int len)
+{
+	const int *in = buf;
+	if (len < 4 * (int)sizeof(int))
+		return;
+	lfi2.y[0] = in[0], lfi2.y[1] = in[1];
+	rfi2.y[0] = in[2], rfi2.y[1] = in[3];
+}
+
 void mix_reset(int alpha_q16)
 {
 	memset(&lfi2, 0, sizeof(lfi2));

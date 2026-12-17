@@ -12,3 +12,5 @@ void mix_32_to_16_mono(s16 *dest, s32 *src, int count);
 extern int mix_32_to_16_level;
 void mix_32_to_16_stereo_lvl(s16 *dest, s32 *src, int count);
 void mix_reset(int alpha_q16);
+int mix_pack(void *buf, int size);
+void mix_unpack(const void *buf, int len);

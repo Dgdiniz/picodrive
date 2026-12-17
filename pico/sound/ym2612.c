@@ -2384,6 +2384,8 @@ size_t YM2612PicoStateSave3(void *buf_, size_t size)
 	save_u8_(buf, &b, ym2612.dacen);
 	save_s8_(buf, &b, ym2612.dacout >> DAC_SHIFT);
 	save_u32(buf, &b, ym2612.ssg_mask);
+	// the slots being rendered: the envelope counters move only while one is
+	save_u32(buf, &b, ym2612.slot_mask);
 
 	//printf("ym2612 state size: %zu\n", b);
 	assert(b <= size);
@@ -2430,7 +2432,11 @@ void YM2612PicoStateLoad3(const void *buf_, size_t size)
 	if (lfo_inc_reg)
 		ym2612.OPN.lfo_inc = ym2612.OPN.lfo_freq[--lfo_inc_reg & 7];
 	ym2612.dacout = (u32)ym2612.dacout << DAC_SHIFT;
+	// a state written before the mask was saved renders every slot until it
+	// finds them silent
 	ym2612.slot_mask = 0xffffff;
+	if (b + 4 <= size)
+		ym2612.slot_mask = load_u32(buf, &b);
 	//printf("ym2612 state size: %zu\n", b);
 	return;
 broken:

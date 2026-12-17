@@ -165,15 +165,19 @@ void mix_16h_to_32_resample_mono(s32 *dest_buf, s16 *cdda_buf, int count, int fa
 }
 
 // The filters' memory, kept in a state: what follows a loaded state sounds
-// as it did when the state was taken.
+// as it did when the state was taken. The DAC's last two samples come after
+// the mixer's filters, then the part of a sample a frame hands to the next
+// when the rate gives no whole number of samples a frame.
 int mix_pack(void *buf, int size)
 {
 	int *out = buf;
-	if (size < 4 * (int)sizeof(int))
+	if (size < 7 * (int)sizeof(int))
 		return 0;
 	out[0] = lfi2.y[0], out[1] = lfi2.y[1];
 	out[2] = rfi2.y[0], out[3] = rfi2.y[1];
-	return 4 * sizeof(int);
+	out[4] = Pico.snd.dac_val, out[5] = Pico.snd.dac_val2;
+	out[6] = Pico.snd.len_e_cnt;
+	return 7 * sizeof(int);
 }
 
 void mix_unpack(const void *buf, int len)
@@ -183,6 +187,12 @@ void mix_unpack(const void *buf, int len)
 		return;
 	lfi2.y[0] = in[0], lfi2.y[1] = in[1];
 	rfi2.y[0] = in[2], rfi2.y[1] = in[3];
+	if (len < 6 * (int)sizeof(int))
+		return;
+	Pico.snd.dac_val = in[4], Pico.snd.dac_val2 = in[5];
+	if (len < 7 * (int)sizeof(int))
+		return;
+	Pico.snd.len_e_cnt = in[6];
 }
 
 void mix_reset(int alpha_q16)

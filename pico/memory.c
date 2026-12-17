@@ -1585,6 +1585,14 @@ int ym2612_pack_timers(void *buf, size_t size)
   save_u32(buf, &b, busy);
   save_u32(buf, &b, decay);
   save_u8_(buf, &b, ym2612.OPN.ST.status_latch);
+  // the timers as they run, in Z80 cycles: the counts above are rounded, and
+  // timers loaded from them start a few cycles off
+  if (size >= b + 16) {
+    save_u32(buf, &b, Pico.t.timer_a_next_oflow);
+    save_u32(buf, &b, Pico.t.timer_b_next_oflow);
+    save_u32(buf, &b, Pico.t.ym2612_busy);
+    save_u32(buf, &b, Pico.t.ym2612_decay);
+  }
   return b;
 }
 
@@ -1670,6 +1678,13 @@ void ym2612_unpack_timers(const void *buf, size_t size)
     decay = load_u32(buf, &b);
     Pico.t.ym2612_decay = cycles_68k_to_z80(decay);
     ym2612.OPN.ST.status_latch = load_u8_(buf, &b);
+  }
+  // a state that has the timers as they ran takes them over exactly
+  if (size >= 37) {
+    Pico.t.timer_a_next_oflow = load_u32(buf, &b);
+    Pico.t.timer_b_next_oflow = load_u32(buf, &b);
+    Pico.t.ym2612_busy = load_u32(buf, &b);
+    Pico.t.ym2612_decay = load_u32(buf, &b);
   }
 }
 

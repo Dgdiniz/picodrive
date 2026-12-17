@@ -7,6 +7,7 @@
  * See COPYING file in the top-level directory.
  */
 #include "../pico_int.h"
+#include "../state.h"
 
 static struct {
   int cycles;
@@ -341,6 +342,57 @@ void p32x_pwm_update(s32 *buf32, int length, int stereo)
 out:
   pwm.ptr = 0;
   pwm.silent = pwm.current[0] == 0 && pwm.current[1] == 0;
+}
+
+// the PWM's working values, its fifo and the start of its output, for a
+// state: the reload rate it adapted and the samples it holds would otherwise
+// start over
+void p32x_pwm_pack(u8 *buf, size_t *b)
+{
+  int i;
+
+  save_u32(buf, b, pwm.cycles);
+  save_u32(buf, b, pwm.mult);
+  save_u32(buf, b, pwm.ptr);
+  save_u32(buf, b, pwm.irq_reload);
+  save_u32(buf, b, pwm.doing_fifo);
+  save_u32(buf, b, pwm.silent);
+  save_u32(buf, b, pwm.irq_timer);
+  save_u32(buf, b, pwm.irq_state);
+  save_u32(buf, b, (u16)pwm.current[0]);
+  save_u32(buf, b, (u16)pwm.current[1]);
+  for (i = 0; i < 4; i++) {
+    save_u16(buf, b, Pico32xMem->pwm_fifo[0][i]);
+    save_u16(buf, b, Pico32xMem->pwm_fifo[1][i]);
+  }
+  save_u32(buf, b, Pico32xMem->pwm_index[0]);
+  save_u32(buf, b, Pico32xMem->pwm_index[1]);
+  save_u16(buf, b, (u16)Pico32xMem->pwm[0]);
+  save_u16(buf, b, (u16)Pico32xMem->pwm[1]);
+}
+
+void p32x_pwm_unpack(const u8 *buf, size_t *b)
+{
+  int i;
+
+  pwm.cycles = load_u32(buf, b);
+  pwm.mult = load_u32(buf, b);
+  pwm.ptr = load_u32(buf, b) & (PWM_BUFF_LEN - 1);
+  pwm.irq_reload = load_u32(buf, b);
+  pwm.doing_fifo = load_u32(buf, b);
+  pwm.silent = load_u32(buf, b);
+  pwm.irq_timer = load_u32(buf, b);
+  pwm.irq_state = load_u32(buf, b);
+  pwm.current[0] = (s16)load_u32(buf, b);
+  pwm.current[1] = (s16)load_u32(buf, b);
+  for (i = 0; i < 4; i++) {
+    Pico32xMem->pwm_fifo[0][i] = load_u16(buf, b);
+    Pico32xMem->pwm_fifo[1][i] = load_u16(buf, b);
+  }
+  Pico32xMem->pwm_index[0] = load_u32(buf, b) % 4;
+  Pico32xMem->pwm_index[1] = load_u32(buf, b) % 4;
+  Pico32xMem->pwm[0] = load_s16(buf, b);
+  Pico32xMem->pwm[1] = load_s16(buf, b);
 }
 
 void p32x_pwm_state_loaded(void)

@@ -793,6 +793,18 @@ int state_fseek(void *file, long offset, int whence)
    return (int)state->pos;
 }
 
+/* A state the frontend loads back within the session (rollback, run-ahead)
+ * or sends to the other side of a netplay match also holds the save memory,
+ * since a frame run there may write it. A state the player keeps does not,
+ * so that loading an old one does not undo a save made since. */
+static int state_holds_save_memory(void)
+{
+   int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+   if (!environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context))
+      return 0;
+   return context != RETRO_SAVESTATE_CONTEXT_NORMAL;
+}
+
 /* savestate sizes vary wildly depending if cd/32x or
  * carthw is active, so run the whole thing to get size */
 size_t retro_serialize_size(void)
@@ -800,6 +812,7 @@ size_t retro_serialize_size(void)
    struct savestate_state state = { 0, };
    unsigned AHW = PicoIn.AHW;
    unsigned hardware = Pico.m.hardware;
+   int save_memory = PicoStateSaveMemory;
    int ret;
 
    /* we need the max possible size here, so include 32X for MD and MCD,
@@ -809,9 +822,11 @@ size_t retro_serialize_size(void)
       PicoIn.AHW |= PAHW_32X;
    else if (AHW & PAHW_SMS)
       Pico.m.hardware |= PMS_HW_FMUSED;
+   PicoStateSaveMemory = 1;
    ret = PicoStateFP(&state, 1, NULL, state_skip, NULL, state_fseek);
    PicoIn.AHW = AHW;
    Pico.m.hardware = hardware;
+   PicoStateSaveMemory = save_memory;
    if (ret != 0)
       return 0;
 
@@ -827,6 +842,7 @@ bool retro_serialize(void *data, size_t size)
    state.size = size;
    state.pos = 0;
 
+   PicoStateSaveMemory = state_holds_save_memory();
    ret = PicoStateFP(&state, 1, NULL, state_write,
       NULL, state_fseek);
    return ret == 0;

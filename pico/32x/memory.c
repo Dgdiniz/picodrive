@@ -41,6 +41,7 @@
  */
 #include "../pico_int.h"
 #include "../memory.h"
+#include "../state.h"
 
 #include <cpu/sh2/compiler.h>
 DRC_DECLARE_SR;
@@ -263,6 +264,47 @@ static NOINLINE void sh2_poll_write(u32 a, u32 d, unsigned int cycles, SH2 *sh2)
   }
 
   sh2_poll_rd[hix] = rd; sh2_poll_wr[hix] = wr;
+}
+
+// poll detection and the poll fifo, for a state
+void p32x_poll_pack(u8 *buf, size_t *b)
+{
+  int i, j;
+
+  save_u32(buf, b, m68k_poll.addr1);
+  save_u32(buf, b, m68k_poll.addr2);
+  save_u32(buf, b, m68k_poll.cycles);
+  save_u32(buf, b, m68k_poll.cnt);
+  for (i = 0; i < PFIFO_CNT; i++) {
+    save_u8_(buf, b, sh2_poll_rd[i]);
+    save_u8_(buf, b, sh2_poll_wr[i]);
+    for (j = 0; j < PFIFO_SZ; j++) {
+      save_u32(buf, b, sh2_poll_fifo[i][j].cycles);
+      save_u32(buf, b, sh2_poll_fifo[i][j].a);
+      save_u16(buf, b, sh2_poll_fifo[i][j].d);
+      save_u8_(buf, b, sh2_poll_fifo[i][j].cpu & 0xff);
+    }
+  }
+}
+
+void p32x_poll_unpack(const u8 *buf, size_t *b)
+{
+  int i, j;
+
+  m68k_poll.addr1 = load_u32(buf, b);
+  m68k_poll.addr2 = load_u32(buf, b);
+  m68k_poll.cycles = load_u32(buf, b);
+  m68k_poll.cnt = load_u32(buf, b);
+  for (i = 0; i < PFIFO_CNT; i++) {
+    sh2_poll_rd[i] = load_u8_(buf, b) % PFIFO_SZ;
+    sh2_poll_wr[i] = load_u8_(buf, b) % PFIFO_SZ;
+    for (j = 0; j < PFIFO_SZ; j++) {
+      sh2_poll_fifo[i][j].cycles = load_u32(buf, b);
+      sh2_poll_fifo[i][j].a = load_u32(buf, b);
+      sh2_poll_fifo[i][j].d = load_u16(buf, b);
+      sh2_poll_fifo[i][j].cpu = (s8)load_u8_(buf, b);
+    }
+  }
 }
 
 u32 REGPARM(3) p32x_sh2_poll_memory8(u32 a, u32 d, SH2 *sh2)

@@ -1311,6 +1311,13 @@ void PicoVideoLoad(void *buf, int len)
       memcpy(&VdpFIFO, buf, offsetof(struct VdpFIFO, fifo_slot));
     for (i = 0; i < 80; i++)
       memcpy(VdpSATCache+2*i, buf + offsetof(struct VdpFIFO, fifo_slot) + 4*i, sizeof(u32));
+    // the slot tables follow the display mode, which the registers hold:
+    // select them for the loaded machine, without running the FIFO
+    vf->fifo_maxslot = 0;
+    PicoVideoFIFOMode(pv->reg[1]&0x40, pv->reg[12]&1);
+    // the renderer parses the sprites again rather than draw those it
+    // parsed for the machine the load replaced
+    Pico.est.rendstatus |= PDRAW_DIRTY_SPRITES;
     return;
   }
 

@@ -8,6 +8,7 @@
  */
 #include "../pico_int.h"
 #include "../sound/ym2612.h"
+#include "../state.h"
 #include <cpu/sh2/compiler.h>
 
 struct Pico32x Pico32x;
@@ -687,6 +688,69 @@ void Pico32xSetClocks(int msh2_hz, int ssh2_hz)
   }
 }
 
+// What a state keeps beside the registers and the memory: which CPUs sleep
+// in a poll loop and how far each got, the poll fifo, the next event, the
+// watchdog timers and the PWM. A state without it is loaded by waking every
+// CPU and scheduling the timers again, and the frames that follow part from
+// the machine that was saved.
+#define SYNC_STATE_SIZE (2*7*4 + 4 + 16 + 8*(2 + 4*11) + 10*4 + 8*2 + 2*4 + 2*2 + 4*4)
+
+static int sync_state_loaded;
+
+int p32x_sync_pack(void *buf_, size_t size)
+{
+  u8 *buf = buf_;
+  size_t b = 0;
+  int i;
+
+  if (size < SYNC_STATE_SIZE)
+    return 0;
+  if (Pico32xMem == NULL) {
+    // no 32X has run: only the size of a state is asked
+    memset(buf, 0, SYNC_STATE_SIZE);
+    return SYNC_STATE_SIZE;
+  }
+  for (i = 0; i < 2; i++) {
+    save_u32(buf, &b, sh2s[i].state & ~(SH2_STATE_RUN|SH2_IN_DRC));
+    save_u32(buf, &b, sh2s[i].poll_addr);
+    save_u32(buf, &b, sh2s[i].poll_cycles);
+    save_u32(buf, &b, sh2s[i].poll_cnt);
+    save_u32(buf, &b, sh2s[i].no_polling);
+    save_u32(buf, &b, sh2s[i].icount);
+    save_u32(buf, &b, sh2s[i].cycles_timeslice);
+  }
+  save_u32(buf, &b, event_time_next);
+  p32x_poll_pack(buf, &b);
+  p32x_pwm_pack(buf, &b);
+  p32x_timers_pack(buf, &b);
+  return b;
+}
+
+// after the early part of the load, which drops what this puts back
+void p32x_sync_unpack(const void *buf_, size_t size)
+{
+  const u8 *buf = buf_;
+  size_t b = 0;
+  int i;
+
+  if (size < SYNC_STATE_SIZE)
+    return;
+  for (i = 0; i < 2; i++) {
+    sh2s[i].state = load_u32(buf, &b);
+    sh2s[i].poll_addr = load_u32(buf, &b);
+    sh2s[i].poll_cycles = load_u32(buf, &b);
+    sh2s[i].poll_cnt = load_u32(buf, &b);
+    sh2s[i].no_polling = load_u32(buf, &b);
+    sh2s[i].icount = load_u32(buf, &b);
+    sh2s[i].cycles_timeslice = load_u32(buf, &b);
+  }
+  event_time_next = load_u32(buf, &b);
+  p32x_poll_unpack(buf, &b);
+  p32x_pwm_unpack(buf, &b);
+  p32x_timers_unpack(buf, &b);
+  sync_state_loaded = 1;
+}
+
 void Pico32xStateLoaded(int is_early)
 {
   if (is_early) {
@@ -698,11 +762,15 @@ void Pico32xStateLoaded(int is_early)
       CYCLES_GE(sh2s[1].m68krcycles_done - Pico.t.m68c_aim, 500))
     sh2s[0].m68krcycles_done = sh2s[1].m68krcycles_done = Pico.t.m68c_aim;
   p32x_update_irls(NULL, Pico.t.m68c_aim);
+  if (sync_state_loaded) {
+    sync_state_loaded = 0;
+    return;
+  }
   sh2_peripheral_state_loaded();
   p32x_pwm_state_loaded();
   p32x_run_events(Pico.t.m68c_aim);
 
-  // TODO wakeup CPUs for now. poll detection stuff must go to the save state!
+  // a state without the CPUs' poll state: wake them all
   p32x_m68k_poll_event(0, -1);
   p32x_sh2_poll_event(msh2.poll_addr, &msh2, SH2_IDLE_STATES, msh2.m68krcycles_done);
   p32x_sh2_poll_event(ssh2.poll_addr, &ssh2, SH2_IDLE_STATES, ssh2.m68krcycles_done);

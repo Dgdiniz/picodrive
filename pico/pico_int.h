@@ -383,7 +383,10 @@ struct PicoMS
   unsigned char io_gg[0x08];
   unsigned char mapcnt;
   unsigned char io_sg;
-  unsigned char pad[0x40];
+  unsigned char line_latch;     // 1 when the two below hold the latched values
+  unsigned char hscroll_latch;  // horizontal scroll the next line is drawn with
+  unsigned char sprites_latch;  // sprite size and zoom the next line is parsed with
+  unsigned char pad[0x40-3];
 };
 
 // emu state and data for the asm code
@@ -1038,6 +1041,7 @@ void PicoPowerMS(void);
 void PicoResetMS(void);
 void PicoMemSetupMS(void);
 void PicoStateLoadedMS(void);
+void PicoStateSavingMS(void);
 void PicoPrepareMS(void);
 void PicoFrameMS(void);
 void PicoFrameDrawOnlyMS(void);
@@ -1049,6 +1053,7 @@ void PicoCloseTape(void);
 #define PicoResetMS()
 #define PicoMemSetupMS()
 #define PicoStateLoadedMS()
+#define PicoStateSavingMS()
 #define PicoFrameMS()
 #define PicoFrameDrawOnlyMS()
 #define PicoPlayTape(f) 1
@@ -1088,6 +1093,8 @@ void p32x_reset_sh2s(void);
 void p32x_event_schedule(unsigned int now, enum p32x_event event, int after);
 void p32x_event_schedule_sh2(SH2 *sh2, enum p32x_event event, int after);
 void p32x_schedule_hint(SH2 *sh2, unsigned int m68k_cycles);
+int  p32x_sync_pack(void *buf, size_t size);
+void p32x_sync_unpack(const void *buf, size_t size);
 
 #define p32x_sh2_ready(sh2, cycles) \
   (CYCLES_GT(cycles,sh2->m68krcycles_done) && \
@@ -1112,6 +1119,8 @@ int p32x_sh2_mem_is_rom(u32 a, SH2 *sh2);
 void p32x_sh2_poll_detect(u32 a, SH2 *sh2, u32 flags, int maxcnt);
 void p32x_sh2_poll_event(u32 a, SH2 *sh2, u32 flags, u32 m68k_cycles);
 int p32x_sh2_memcpy(u32 dst, u32 src, int count, int size, SH2 *sh2);
+void p32x_poll_pack(u8 *buf, size_t *b);
+void p32x_poll_unpack(const u8 *buf, size_t *b);
 
 // 32x/draw.c
 void PicoDrawSetOutFormat32x(pdso_t which, int use_32x_line_mode);
@@ -1138,6 +1147,8 @@ void p32x_pwm_schedule_sh2(SH2 *sh2);
 void p32x_pwm_sync_to_sh2(SH2 *sh2);
 void p32x_pwm_irq_event(unsigned int m68k_now);
 void p32x_pwm_state_loaded(void);
+void p32x_pwm_pack(u8 *buf, size_t *b);
+void p32x_pwm_unpack(const u8 *buf, size_t *b);
 
 // 32x/sh2soc.c
 void p32x_dreq0_trigger(void);
@@ -1147,6 +1158,8 @@ void p32x_timer_do(SH2 *sh2, unsigned int now);
 void p32x_timer_irq(SH2 *sh2, unsigned int now);
 void sh2_peripheral_reset(SH2 *sh2);
 void sh2_peripheral_state_loaded(void);
+void p32x_timers_pack(u8 *buf, size_t *b);
+void p32x_timers_unpack(const u8 *buf, size_t *b);
 u32 REGPARM(2) sh2_peripheral_read8(u32 a, SH2 *sh2);
 u32 REGPARM(2) sh2_peripheral_read16(u32 a, SH2 *sh2);
 u32 REGPARM(2) sh2_peripheral_read32(u32 a, SH2 *sh2);

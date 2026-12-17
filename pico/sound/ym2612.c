@@ -2254,6 +2254,9 @@ static size_t save_slot(u8 *buf, const FM_SLOT *slot)
 	save_u32(buf, &b, slot->sl);
 	save_u8_(buf, &b, slot->ssg);
 	save_u8_(buf, &b, slot->ssgn);
+	// the envelope's output as the chip uses it: a change of level while a
+	// slot is released or off shows only at its next envelope step
+	save_u16(buf, &b, slot->vol_out);
 
 	//printf("slot size: %zd\n", b);
 	assert(b >= SLOT_SIZE_MIN);
@@ -2262,7 +2265,7 @@ static size_t save_slot(u8 *buf, const FM_SLOT *slot)
 	return b;
 }
 
-static void load_slot(const u8 *buf, FM_SLOT *slot)
+static void load_slot(const u8 *buf, size_t size, FM_SLOT *slot)
 {
 	size_t b = 0;
 
@@ -2283,6 +2286,8 @@ static void load_slot(const u8 *buf, FM_SLOT *slot)
 	slot->ssgn    = load_u8_(buf, &b);
 
 	recalc_volout( slot );
+	if (size >= b + 2)
+		slot->vol_out = load_u16(buf, &b);
 
 	// trigger a refresh
 	slot->Incr   = -1;
@@ -2324,7 +2329,7 @@ static size_t load_channel(const u8 *buf, size_t size, FM_CH *ch)
 			return 0;
 		if (slot_size + size_next > size)
 			return 0;
-		load_slot(&buf[slot_size], &ch->SLOT[i]);
+		load_slot(&buf[slot_size], size_next, &ch->SLOT[i]);
 		slot_size += size_next;
 	}
 	if (slot_size + CH_SIZE_MIN > size)
@@ -2386,6 +2391,11 @@ size_t YM2612PicoStateSave3(void *buf_, size_t size)
 	save_u32(buf, &b, ym2612.ssg_mask);
 	// the slots being rendered: the envelope counters move only while one is
 	save_u32(buf, &b, ym2612.slot_mask);
+	// what an update that renders no channel takes from the one before: the
+	// envelope counters, and the LFO output for the channels before the 6th
+	save_u32(buf, &b, crct.eg_cnt);
+	save_u32(buf, &b, crct.eg_timer);
+	save_u16(buf, &b, crct.pack >> 16);
 
 	//printf("ym2612 state size: %zu\n", b);
 	assert(b <= size);
@@ -2437,6 +2447,17 @@ void YM2612PicoStateLoad3(const void *buf_, size_t size)
 	ym2612.slot_mask = 0xffffff;
 	if (b + 4 <= size)
 		ym2612.slot_mask = load_u32(buf, &b);
+	// a state without them carries on from the chip's own values
+	crct.eg_cnt = ym2612.OPN.eg_cnt;
+	crct.eg_timer = ym2612.OPN.eg_timer;
+	crct.pack = ym2612.OPN.lfo_ampm << 16;
+	if (b + 10 <= size) {
+		crct.eg_cnt = load_u32(buf, &b);
+		crct.eg_timer = load_u32(buf, &b);
+		crct.pack = (UINT32)load_u16(buf, &b) << 16;
+	}
+	// the DAC's panning is read from the register copy, which no state holds
+	ym2612.REGS[0x1b6] = (ym2612.REGS[0x1b6] & 0x3f) | (((ym2612.OPN.pan >> 10) & 3) << 6);
 	//printf("ym2612 state size: %zu\n", b);
 	return;
 broken:

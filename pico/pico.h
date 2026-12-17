@@ -209,6 +209,10 @@ int PicoStateLoadGfx(const char *fname);
 void *PicoTmpStateSave(void);
 void  PicoTmpStateRestore(void *data);
 extern void (*PicoStateProgressCB)(const char *str);
+// set when a state is loaded back by the same session (rollback, run-ahead)
+// or sent to the other side of a netplay match: it then also holds the
+// cartridge's save memory, which a frame may write
+extern int PicoStateSaveMemory;
 
 // cd/cdd.c
 int cdd_load(const char *filename, int type);

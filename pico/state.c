@@ -25,6 +25,7 @@ static areaclose *areaClose;
 
 carthw_state_chunk *carthw_chunks;
 void (*PicoStateProgressCB)(const char *str);
+int PicoStateSaveMemory;
 void (*PicoLoadStateHook)(void);
 
 
@@ -124,9 +125,10 @@ typedef enum {
   CHUNK_DRAM,
   CHUNK_32XPAL,
   CHUNK_32X_EVT,
+  CHUNK_32X_SYNC,  // 40
   //rename
   CHUNK_32X_FIRST = CHUNK_MSH2,
-  CHUNK_32X_LAST = CHUNK_32X_EVT,
+  CHUNK_32X_LAST = CHUNK_32X_SYNC,
   // add new stuff here
   CHUNK_CD_EVT = 50,
   CHUNK_CD_GFX,
@@ -141,6 +143,7 @@ typedef enum {
   CHUNK_FMv3 = 60,
   CHUNK_IOPORTSv2,
   CHUNK_MIX,
+  CHUNK_SAVE_MEMORY,
   //
   CHUNK_DEFAULT_COUNT,
   CHUNK_CARTHW_ = CHUNK_CARTHW,  // 64 (defined in PicoInt)
@@ -277,6 +280,7 @@ static int state_save(void *file)
       SekInitIdleDet();
   }
   else {
+    PicoStateSavingMS();
     CHECKED_WRITE_BUFF(CHUNK_SMS, Pico.ms);
     // only store the FM unit state if it was really used
     if (Pico.m.hardware & PMS_HW_FMUSED) {
@@ -297,7 +301,13 @@ static int state_save(void *file)
   CHECKED_WRITE_BUFF(CHUNK_VRAM,  PicoMem.vram);
   CHECKED_WRITE_BUFF(CHUNK_CRAM,  PicoMem.cram);
 
-  CHECKED_WRITE_BUFF(CHUNK_MISC,  Pico.m);
+  {
+    // the palette mark asks the renderer to convert the palette again, and
+    // a load sets it: a state holds it set, whatever was drawn before
+    struct PicoMisc m = Pico.m;
+    m.dirtyPal = 1;
+    CHECKED_WRITE_BUFF(CHUNK_MISC, m);
+  }
   len = PicoVideoSave(buf2);
   CHECKED_WRITE(CHUNK_VDP, len, buf2);
   CHECKED_WRITE_BUFF(CHUNK_VIDEO, Pico.video);
@@ -353,7 +363,12 @@ static int state_save(void *file)
     CHECKED_WRITE_BUFF(CHUNK_SSH2_DATA, sh2s[1].data_array);
     CHECKED_WRITE_BUFF(CHUNK_SSH2_PERI, sh2s[1].peri_regs);
 
-    CHECKED_WRITE_BUFF(CHUNK_32XSYS,    Pico32x);
+    {
+      // as the palette mark above: a load sets it
+      struct Pico32x p32x = Pico32x;
+      p32x.dirty_pal = 1;
+      CHECKED_WRITE_BUFF(CHUNK_32XSYS, p32x);
+    }
     CHECKED_WRITE_BUFF(CHUNK_M68K_BIOS, Pico32xMem->m68k_rom);
     CHECKED_WRITE_BUFF(CHUNK_MSH2_BIOS, Pico32xMem->sh2_rom_m);
     CHECKED_WRITE_BUFF(CHUNK_SSH2_BIOS, Pico32xMem->sh2_rom_s);
@@ -364,8 +379,14 @@ static int state_save(void *file)
     memset(buff, 0, 0x40);
     memcpy(buff, p32x_event_times, sizeof(p32x_event_times));
     CHECKED_WRITE(CHUNK_32X_EVT, 0x40, buff);
+    len = p32x_sync_pack(buf2, CHUNK_LIMIT_W);
+    CHECKED_WRITE(CHUNK_32X_SYNC, len, buf2);
   }
 #endif
+
+  if (PicoStateSaveMemory && Pico.sv.data != NULL && Pico.sv.size > 0 &&
+      Pico.sv.size <= 1024*512)
+    CHECKED_WRITE(CHUNK_SAVE_MEMORY, Pico.sv.size, Pico.sv.data);
 
   if (carthw_chunks != NULL)
   {
@@ -427,6 +448,8 @@ static int state_load(void *file)
   unsigned char buff_z80[Z80_STATE_SIZE];
   unsigned char buff_sh2[SH2_STATE_SIZE];
   unsigned char buff_vdp[0x200];
+  unsigned char buff_32x_sync[0x400];
+  int len_32x_sync = 0;
   unsigned char *buf = NULL;
   unsigned char chunk;
   void *ym_regs;
@@ -443,6 +466,11 @@ static int state_load(void *file)
   buf = malloc(CHUNK_LIMIT_R);
   if (buf == NULL)
     return -1;
+
+  // the idle loop patches are in the program, which no state holds: a load
+  // takes them out, as a save does, before it replaces the memory
+  if (!(PicoIn.AHW & PAHW_SMS))
+    SekFinishIdleDet();
 
   g_read_offs = 0;
   CHECKED_READ(8, header);
@@ -490,6 +518,13 @@ static int state_load(void *file)
       case CHUNK_MIX:
         CHECKED_READ(len, buf);
         mix_unpack(buf, len);
+        break;
+
+      case CHUNK_SAVE_MEMORY:
+        if (Pico.sv.data != NULL && len <= Pico.sv.size) {
+          CHECKED_READ(len, Pico.sv.data);
+        } else
+          areaSeek(file, len, SEEK_CUR);
         break;
 
       case CHUNK_IOPORTSv2:
@@ -598,6 +633,15 @@ static int state_load(void *file)
         CHECKED_READ2(0x40, buf);
         memcpy(p32x_event_times, buf, sizeof(p32x_event_times));
         break;
+
+      case CHUNK_32X_SYNC:
+        if (len > sizeof(buff_32x_sync)) {
+          areaSeek(file, len, SEEK_CUR);
+          break;
+        }
+        CHECKED_READ(len, buff_32x_sync);
+        len_32x_sync = len;
+        break;
 #endif
       default:
         if (!len && !chunk)
@@ -632,8 +676,13 @@ readend:
   if (PicoIn.AHW & PAHW_SMS)
     PicoStateLoadedMS();
 
-  if (PicoIn.AHW & PAHW_32X)
+  if (PicoIn.AHW & PAHW_32X) {
     Pico32xStateLoaded(1);
+#ifndef NO_32X
+    if (len_32x_sync)
+      p32x_sync_unpack(buff_32x_sync, len_32x_sync);
+#endif
+  }
 
   if (PicoLoadStateHook != NULL)
     PicoLoadStateHook();
@@ -655,6 +704,11 @@ readend:
     Pico.video.status |= ((Pico.video.reg[1] >> 3) ^ SR_VB) & SR_VB;
     Pico.video.status |= (Pico.video.pending_ints << 2) & SR_F;
   }
+
+  // and the idle loop detection starts over from the loaded frame, as it
+  // does after a save
+  if (!(PicoIn.AHW & PAHW_SMS) && !(PicoIn.opt & POPT_DIS_IDLE_DET))
+    SekInitIdleDet();
 
   // kludge: if there is no new ports data save, they must be initialised
   if (!has_iov2)

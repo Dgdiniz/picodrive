@@ -25,6 +25,7 @@
 
 #include "../pico_int.h"
 #include "../memory.h"
+#include "../state.h"
 
 #include <cpu/sh2/compiler.h>
 DRC_DECLARE_SR;
@@ -275,6 +276,23 @@ void sh2_peripheral_reset(SH2 *sh2)
   PREG8(sh2->peri_regs, 0x004) = 0x84; // SCI SSR
   PREG8(sh2->peri_regs, 0x011) = 0x01; // TIER
   PREG8(sh2->peri_regs, 0x017) = 0xe0; // TOCR
+}
+
+// the watchdog timers' step and last update, for a state
+void p32x_timers_pack(u8 *buf, size_t *b)
+{
+  save_u32(buf, b, timer_tick_shift[0]);
+  save_u32(buf, b, timer_tick_shift[1]);
+  save_u32(buf, b, timer_last_cycle[0]);
+  save_u32(buf, b, timer_last_cycle[1]);
+}
+
+void p32x_timers_unpack(const u8 *buf, size_t *b)
+{
+  timer_tick_shift[0] = load_u32(buf, b);
+  timer_tick_shift[1] = load_u32(buf, b);
+  timer_last_cycle[0] = load_u32(buf, b);
+  timer_last_cycle[1] = load_u32(buf, b);
 }
 
 void sh2_peripheral_state_loaded(void)

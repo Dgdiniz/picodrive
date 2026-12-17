@@ -1191,6 +1191,15 @@ void PicoMemSetupMS(void)
   }
 }
 
+// the VDP latches the scroll and the sprite mode for the next line; a state
+// holds what it latched
+void PicoStateSavingMS(void)
+{
+  Pico.ms.line_latch = 1;
+  Pico.ms.hscroll_latch = xscroll;
+  Pico.ms.sprites_latch = sprites_zoom;
+}
+
 void PicoStateLoadedMS(void)
 {
   u8 mapper = Pico.ms.mapper;
@@ -1235,6 +1244,16 @@ void PicoStateLoadedMS(void)
   }
   memcpy(PicoMem.zram+0x1ff0, zram_dff0, 16);
   memcpy(Pico.ms.carthw, carthw, 16);
+
+  // a state written without the latches: take them from the registers, as a
+  // line drawn does
+  if (Pico.ms.line_latch) {
+    xscroll = Pico.ms.hscroll_latch;
+    sprites_zoom = Pico.ms.sprites_latch;
+  } else {
+    xscroll = Pico.video.reg[8];
+    sprites_zoom = (Pico.video.reg[1] & 0x3) | (Pico.video.reg[0] & 0x8);
+  }
 }
 
 void PicoPrepareMS(void)

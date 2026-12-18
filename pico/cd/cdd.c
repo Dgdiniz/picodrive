@@ -281,10 +281,17 @@ int cdd_context_save(uint8 *state)
   save_param(&cdd.volume, sizeof(cdd.volume));
   save_param(&cdd.status, sizeof(cdd.status));
 
+  /* Where the CD's music stream stands, so that a load reads on from the
+   * same sample: the drive's sector does not follow the stream. */
+  {
+    int32 pos = Pico_mcd->cdda_stream ? pm_seek(Pico_mcd->cdda_stream, 0, SEEK_CUR) : -1;
+    save_param(&pos, sizeof(pos));
+  }
+
   return bufferptr;
 }
 
-int cdd_context_load(uint8 *state)
+int cdd_context_load(uint8 *state, int len)
 {
   int bufferptr = 0;
 
@@ -298,6 +305,17 @@ int cdd_context_load(uint8 *state)
 
   /* seek to current track position */
   cdd_seek(cdd.index, cdd.lba);
+
+  /* The music stream where it stood when the state was taken, in a state
+   * that says it: a decoded stream (MP3, Ogg) keeps a place of its own. */
+  if (len >= bufferptr + (int)sizeof(int32))
+  {
+    int32 pos;
+    load_param(&pos, sizeof(pos));
+    if (pos >= 0 && Pico_mcd->cdda_stream != NULL
+        && Pico_mcd->cdda_type != CT_MP3 && Pico_mcd->cdda_type != CT_OGG)
+      pm_seek(Pico_mcd->cdda_stream, pos, SEEK_SET);
+  }
 
   return bufferptr;
 }

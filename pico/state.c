@@ -591,7 +591,7 @@ static int state_load(void *file)
 
       case CHUNK_CD_CDD:
         CHECKED_READ_LIM(buf);
-        len_check = cdd_context_load(buf);
+        len_check = cdd_context_load(buf, len);
         break;
 
       // old, to be removed:

@@ -633,6 +633,11 @@ void lprintf(const char *fmt, ...)
 bool libretro_supports_bitmasks = false;
 
 #define EXTENSIONS "bin|gen|smd|md|32x|cue|iso|chd|m3u|sms|gg|sg|sc|68k|sgd|pco|vgm|vgz"
+/* The kinds of file only a cartridge comes in, and those a disc may come in:
+ * a disc is opened and read from its file, never from bytes in memory, and a
+ * .bin may be either. */
+#define CARTRIDGE_EXTENSIONS "gen|smd|md|32x|sms|gg|sg|sc|68k|sgd|pco|vgm|vgz"
+#define DISC_EXTENSIONS "bin|cue|iso|chd|m3u"
 
 void retro_set_environment(retro_environment_t cb)
 {
@@ -643,12 +648,17 @@ void retro_set_environment(retro_environment_t cb)
 
    static const struct retro_system_content_info_override content_overrides[] = {
       {
-         EXTENSIONS,
+         CARTRIDGE_EXTENSIONS,
 #if defined(LOW_MEMORY)
          true,                         /* need_fullpath */
 #else
          false,                        /* need_fullpath */
 #endif
+         false                         /* persistent_data */
+      },
+      {
+         DISC_EXTENSIONS,
+         true,                         /* need_fullpath */
          false                         /* persistent_data */
       },
       { NULL, false, false }
